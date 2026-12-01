@@ -13,6 +13,7 @@
   <script src="https://unpkg.com/pizzip@3.1.5/dist/pizzip.js"></script>
   <script src="https://unpkg.com/docxtemplater@3.37.11/build/docxtemplater.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <script src="https://unpkg.com/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
 </head>
 
 <body>
@@ -26,7 +27,7 @@
     <section class="card">
       <div class="section-head">
         <h2>Report Details</h2>
-        <p>Fields marked <span class="req" aria-hidden="true">*</span> are required. All values map directly into <strong>SITREP.docx</strong>.</p>
+        <p>Fields marked <span class="req" aria-hidden="true">*</span> are required. Export an editable Word document built from <strong>SITREP.docx</strong>, or a print-ready PDF.</p>
       </div>
 
       <div class="grid">
@@ -54,7 +55,8 @@
       </div>
 
       <div class="button-row">
-        <button id="exportBtn" class="primary" type="button">Export SITREP</button>
+        <button id="exportBtn" class="primary" type="button">Export Word (.docx)</button>
+        <button id="exportPdfBtn" class="primary" type="button">Export PDF</button>
         <button id="saveBtn" class="secondary" type="button">Save Draft</button>
         <button id="clearBtn" class="danger" type="button">Clear Form</button>
       </div>
@@ -63,6 +65,7 @@
     </section>
   </main>
 
+  <script src="pdf-export.js"></script>
   <script src="script.js"></script>
 </body>
 

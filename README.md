@@ -1,6 +1,6 @@
 # CAP Situation Report Generator
 
-A lightweight browser-based tool for Civil Air Patrol teams to draft and export Situation Reports (SITREPs) using a DOCX template.
+A lightweight browser-based tool for Civil Air Patrol teams to draft and export Situation Reports (SITREPs) as an editable Word document or a print-ready PDF.
 
 ## Features
 
@@ -10,28 +10,31 @@ A lightweight browser-based tool for Civil Air Patrol teams to draft and export 
 - Report date/time pre-filled with the current local date and time.
 - Dates rendered into the document in a readable `DD MMM YYYY` format.
 - One-click export to a populated `.docx` file.
-- Automatic filename generation from incident name.
+- One-click export to a letter-size PDF that mirrors the `SITREP.docx` layout (CAP seal, title, gray section bars), with long sections flowing onto extra pages and a "Page X of Y" footer.
+- Automatic filename generation from incident name (kept to plain ASCII so downloads work everywhere).
 - Clear-form workflow that also removes saved draft data.
 - Inline status messages instead of pop-up alerts.
 
 ## Project Files
 
 - `index.html` – UI layout and form fields.
-- `script.js` – draft save/load, form actions, and DOCX export logic.
+- `script.js` – draft save/load, form actions, and export logic.
+- `pdf-export.js` – PDF layout, drawn with jsPDF to match the DOCX template.
 - `style.css` – site styling.
 - `SITREP.docx` – DOCX template consumed at export time.
+- `assets/cap-seal.png` – CAP seal used in the PDF header (a downscaled copy of the seal in `SITREP.docx`).
 
 ## How It Works
 
 1. Open the app in a browser.
 2. Complete the SITREP form fields.
 3. Optionally click **Save Draft** to store values in your current browser.
-4. Click **Export SITREP** to generate a completed DOCX document.
+4. Click **Export Word (.docx)** for an editable document, or **Export PDF** for a print-ready copy.
 5. Use **Clear Form** to reset all fields and remove the saved draft.
 
 ## Local Usage
 
-Because the app fetches `SITREP.docx`, run it behind a local web server (instead of opening the HTML file directly).
+Because the app fetches `SITREP.docx` and the seal image, run it behind a local web server (instead of opening the HTML file directly).
 
 ### Option A: Python
 
@@ -56,6 +59,13 @@ The export flow uses Docxtemplater with custom delimiters:
 
 Ensure placeholders inside `SITREP.docx` match the field keys used in `script.js` (for example `[[incidentName]]`, `[[missionNumber]]`, etc.).
 
+The PDF does not use the DOCX file. Its layout lives in `pdf-export.js`, so if you change the template's sections or labels, update that file to match.
+
+## PDF Notes
+
+- The PDF uses the standard Helvetica font, so text stays selectable and searchable and the file stays small (about 40 KB).
+- Those built-in fonts cover English and Western European characters, including curly quotes, dashes and bullets. Anything they can't draw, such as emoji or non-Latin scripts, prints as "?", and the app tells you when that happens. The Word export keeps those characters.
+
 ## Dependencies (CDN)
 
 Loaded via script tags in `index.html`:
@@ -63,6 +73,7 @@ Loaded via script tags in `index.html`:
 - PizZip
 - Docxtemplater
 - FileSaver.js
+- jsPDF
 
 ## Data Storage
 
