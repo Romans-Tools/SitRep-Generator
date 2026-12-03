@@ -12,6 +12,7 @@ A lightweight browser-based tool for Civil Air Patrol teams to draft and export 
 - One-click export to a populated `.docx` file.
 - One-click export to a letter-size PDF that mirrors the `SITREP.docx` layout (CAP seal, title, gray section bars), with long sections flowing onto extra pages and a "Page X of Y" footer.
 - Automatic filename generation from incident name (kept to plain ASCII so downloads work everywhere).
+- Upload a previous SITREP (Word or PDF, by button or drag-and-drop) to fill the form and build the next report from it.
 - Clear-form workflow that also removes saved draft data.
 - Inline status messages instead of pop-up alerts.
 
@@ -19,7 +20,8 @@ A lightweight browser-based tool for Civil Air Patrol teams to draft and export 
 
 - `index.html` – UI layout and form fields.
 - `script.js` – draft save/load, form actions, and export logic.
-- `pdf-export.js` – PDF layout, drawn with jsPDF to match the DOCX template.
+- `pdf-export.js` – PDF layout, drawn with jsPDF to match the DOCX template, plus the embedded form data used for re-uploads.
+- `sitrep-import.js` – reads an uploaded Word or PDF SITREP back into form values.
 - `style.css` – site styling.
 - `SITREP.docx` – DOCX template consumed at export time.
 - `assets/cap-seal.png` – CAP seal used in the PDF header (a downscaled copy of the seal in `SITREP.docx`).
@@ -30,7 +32,8 @@ A lightweight browser-based tool for Civil Air Patrol teams to draft and export 
 2. Complete the SITREP form fields.
 3. Optionally click **Save Draft** to store values in your current browser.
 4. Click **Export Word (.docx)** for an editable document, or **Export PDF** for a print-ready copy.
-5. Use **Clear Form** to reset all fields and remove the saved draft.
+5. Next operational period, click **Upload Previous SITREP** (or drop the file on the page) to start from the last report.
+6. Use **Clear Form** to reset all fields and remove the saved draft.
 
 ## Local Usage
 
@@ -60,6 +63,13 @@ The export flow uses Docxtemplater with custom delimiters:
 Ensure placeholders inside `SITREP.docx` match the field keys used in `script.js` (for example `[[incidentName]]`, `[[missionNumber]]`, etc.).
 
 The PDF does not use the DOCX file. Its layout lives in `pdf-export.js`, so if you change the template's sections or labels, update that file to match.
+
+## Uploading a Previous SITREP
+
+- **Word (.docx):** Values are read from the template's table by their labels ("Date From:", "CURRENT SITUATION:" and so on). Any Word file built on `SITREP.docx` works, including ones edited in Word after export, and those edits come along. Dates and times written in other common formats (for example `Nov 29, 2026`, `29NOV26`, `0700L` or `7:30 PM`) are converted for the form. Anything that can't be read is left blank, and the app says which fields.
+- **PDF:** Each exported PDF carries a copy of the form data in its XMP metadata, so it reloads exactly, including characters the PDF itself had to show as "?". PDFs exported before upload support was added don't have this data; upload the Word version of those instead.
+- If the form already has content, the app asks before replacing it. Uploaded values are saved as the browser draft right away.
+- Files are read in the browser and never leave the device.
 
 ## PDF Notes
 

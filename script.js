@@ -51,8 +51,13 @@ function formatDate(value) {
   return `${Number(day)} ${MONTHS[monthIndex]} ${year}`;
 }
 
-function showStatus(message, type = "info", duration = 4000) {
-  const statusEl = document.getElementById("status");
+/**
+ * Show a message in a status region. `target` picks the region (the one
+ * under the buttons by default, or the one in the upload bar) and
+ * `duration` is how long it stays up, in milliseconds.
+ */
+function showStatus(message, type = "info", { target = "status", duration = 4000 } = {}) {
+  const statusEl = document.getElementById(target);
   if (!statusEl) {
     // Fall back to alert if the status region is missing.
     window.alert(message);
@@ -62,8 +67,9 @@ function showStatus(message, type = "info", duration = 4000) {
   statusEl.textContent = message;
   statusEl.className = `status status--${type} is-visible`;
 
-  clearTimeout(showStatus.timer);
-  showStatus.timer = setTimeout(() => {
+  showStatus.timers = showStatus.timers || {};
+  clearTimeout(showStatus.timers[target]);
+  showStatus.timers[target] = setTimeout(() => {
     statusEl.classList.remove("is-visible");
   }, duration);
 }
@@ -325,7 +331,12 @@ async function exportPdf() {
       }
 
       const seal = await loadSealImage();
-      const { doc, replacedCharacters } = window.buildSitrepPdf(buildReportData(), { seal });
+      // The raw form values ride along inside the PDF so it can be
+      // uploaded again later to pick up where this report left off.
+      const { doc, replacedCharacters } = window.buildSitrepPdf(buildReportData(), {
+        seal,
+        formData: collectFormData()
+      });
       const blob = doc.output("blob");
 
       if (typeof saveAs === "function") {
@@ -340,7 +351,7 @@ async function exportPdf() {
             "(such as emoji or non-Latin scripts) were replaced with \"?\". " +
             "The Word export keeps them.",
           "info",
-          10000
+          { duration: 10000 }
         );
       } else {
         showStatus("SITREP exported as a PDF.", "success");
@@ -372,6 +383,120 @@ function prefillReportTimestamp() {
   }
 }
 
+/* ---------- Upload a previous SITREP ---------- */
+
+// Filled in automatically on page load, so they don't count as user work.
+const AUTO_FILLED_FIELDS = ["reportDate", "reportTime"];
+
+function formHasContent() {
+  return fields.some((field) => !AUTO_FILLED_FIELDS.includes(field) && getValue(field));
+}
+
+function applyImportedFields(imported) {
+  fields.forEach((field) => {
+    const element = document.getElementById(field);
+    if (!element) return;
+    element.value = imported[field] || "";
+    element.classList.remove("input-error");
+  });
+
+  prefillReportTimestamp();
+  saveDraft({ announce: false });
+}
+
+/**
+ * Load a SITREP exported earlier (Word or PDF) into the form, after
+ * confirming before anything already typed is replaced.
+ */
+async function importSitrep(file) {
+  if (!file) return;
+
+  if (formHasContent() && !confirm(`Replace what's in the form with "${file.name}"?`)) {
+    return;
+  }
+
+  const zone = document.getElementById("importZone");
+  const statusOptions = { target: "importStatus" };
+
+  await withBusyButton("importBtn", "Reading…", async () => {
+    try {
+      if (typeof window.readSitrepFile !== "function") {
+        throw new Error("Upload script failed to load.");
+      }
+
+      const { fields: imported, warnings, format } = await window.readSitrepFile(file);
+      applyImportedFields(imported);
+
+      const name = imported.incidentName ? `"${imported.incidentName}"` : "the report";
+      const source = format === "pdf" ? "PDF" : "Word file";
+      const message = [
+        `Loaded ${name} from the ${source}.`,
+        "Check the operational period and report date and time before you export.",
+        ...warnings
+      ].join(" ");
+
+      showStatus(message, warnings.length ? "info" : "success", {
+        ...statusOptions,
+        duration: warnings.length ? 15000 : 8000
+      });
+    } catch (error) {
+      const expected = window.SitrepImportError && error instanceof window.SitrepImportError;
+      if (!expected) console.error("SITREP upload error:", error);
+
+      showStatus(
+        expected
+          ? error.message
+          : "That file couldn't be read. Make sure it's a SITREP exported as Word or PDF.",
+        "error",
+        { ...statusOptions, duration: 12000 }
+      );
+    }
+  });
+
+  if (zone) zone.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/**
+ * Let people drop a SITREP file anywhere on the page. Also stops the
+ * browser from navigating away to open a file dropped outside a field.
+ */
+function setupFileDrop() {
+  let depth = 0;
+
+  const carriesFiles = (event) =>
+    Boolean(event.dataTransfer) && Array.from(event.dataTransfer.types || []).includes("Files");
+
+  const setDragging = (dragging) => {
+    document.body.classList.toggle("is-dragging-file", dragging);
+  };
+
+  window.addEventListener("dragenter", (event) => {
+    if (!carriesFiles(event)) return;
+    depth += 1;
+    setDragging(true);
+  });
+
+  window.addEventListener("dragleave", (event) => {
+    if (!carriesFiles(event)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) setDragging(false);
+  });
+
+  window.addEventListener("dragover", (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+
+  window.addEventListener("drop", (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    depth = 0;
+    setDragging(false);
+    importSitrep(event.dataTransfer.files[0]);
+  });
+}
+
 // Debounced auto-save so work is not lost between manual saves.
 function scheduleAutoSave() {
   clearTimeout(scheduleAutoSave.timer);
@@ -397,6 +522,21 @@ document.addEventListener("DOMContentLoaded", () => {
   if (clearBtn) clearBtn.addEventListener("click", clearForm);
   if (exportBtn) exportBtn.addEventListener("click", exportSitrep);
   if (exportPdfBtn) exportPdfBtn.addEventListener("click", exportPdf);
+
+  const importBtn = document.getElementById("importBtn");
+  const importFile = document.getElementById("importFile");
+
+  if (importBtn && importFile) {
+    importBtn.addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", async () => {
+      const file = importFile.files[0];
+      // Reset so choosing the same file again still triggers a change.
+      importFile.value = "";
+      await importSitrep(file);
+    });
+  }
+
+  setupFileDrop();
 
   // Auto-save on edits and clear the error highlight as the user types.
   fields.forEach((field) => {

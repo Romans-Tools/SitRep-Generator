@@ -7,7 +7,9 @@
  * Text stays real text (selectable and searchable), and long sections flow
  * onto additional pages instead of being cut off.
  *
- * Exposes a single global: buildSitrepPdf(data, options).
+ * Exposes two globals:
+ *   buildSitrepPdf(data, options)  builds the PDF.
+ *   readSitrepPdfData(bytes)       reads back the form data a PDF carries.
  */
 (function (global) {
   "use strict";
@@ -80,8 +82,72 @@
     "\u0161\u203A\u0153\u017E\u0178"
   );
 
+  // A copy of the form data rides inside the PDF as an XMP metadata packet
+  // so an exported PDF can be uploaded again later. The visible page may
+  // have swapped characters for "?"; this copy keeps the original text.
+  const DATA_NAMESPACE = "urn:cap-sitrep-generator:xmp:1.0#";
+  const DATA_APP = "cap-sitrep-generator";
+  const DATA_VERSION = 1;
+  const DATA_PATTERN = /<sitrep:formData>([A-Za-z0-9+\/=\s]*)<\/sitrep:formData>/;
+
   function twips(value) {
     return TABLE_X + value / 20;
+  }
+
+  function utf8ToBase64(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToUtf8(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  // Builds the XMP packet. The payload is base64, so nothing user-typed
+  // ever lands in the XML as markup.
+  function buildDataPacket(formData) {
+    const payload = JSON.stringify({ app: DATA_APP, version: DATA_VERSION, fields: formData });
+    return (
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/">' +
+      '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+      `<rdf:Description rdf:about="" xmlns:sitrep="${DATA_NAMESPACE}">` +
+      `<sitrep:formData>${utf8ToBase64(payload)}</sitrep:formData>` +
+      "</rdf:Description></rdf:RDF></x:xmpmeta>"
+    );
+  }
+
+  /**
+   * Reads the form data that buildSitrepPdf embeds.
+   *
+   * @param {Uint8Array} bytes  The PDF file's contents.
+   * @returns {Object|null} Field values keyed by form field id, or null if
+   *   the PDF carries none (made elsewhere, or before upload support).
+   */
+  function readSitrepPdfData(bytes) {
+    // The packet is plain ASCII, so a single-byte decode finds it intact.
+    const text = new TextDecoder("latin1").decode(bytes);
+    const match = DATA_PATTERN.exec(text);
+    if (!match) return null;
+
+    try {
+      const payload = JSON.parse(base64ToUtf8(match[1].replace(/\s+/g, "")));
+      if (!payload || payload.app !== DATA_APP || typeof payload.fields !== "object" || !payload.fields) {
+        return null;
+      }
+      return payload.fields;
+    } catch (error) {
+      console.warn("Embedded SITREP data could not be read:", error);
+      return null;
+    }
   }
 
   function lineHeight(size) {
@@ -139,6 +205,8 @@
    * @param {Object} data  Report values, already formatted for display.
    * @param {Object} [options]
    * @param {Uint8Array} [options.seal]  PNG bytes for the CAP seal.
+   * @param {Object} [options.formData]  Raw form values to embed so the PDF
+   *   can be uploaded again later (see readSitrepPdfData).
    * @returns {{doc: jsPDF, replacedCharacters: number}} The finished PDF and
    *   how many characters had to be replaced with "?".
    */
@@ -163,6 +231,10 @@
       keywords: values.missionNumber ? `SITREP, ${values.missionNumber}` : "SITREP",
       creator: "CAP Situation Report Generator"
     });
+
+    if (options.formData) {
+      doc.addMetadata(buildDataPacket(options.formData), true);
+    }
     doc.setLineWidth(BORDER_WIDTH);
     doc.setDrawColor(0, 0, 0);
     doc.setTextColor(...TEXT_COLOR);
@@ -440,4 +512,5 @@
   }
 
   global.buildSitrepPdf = buildSitrepPdf;
+  global.readSitrepPdfData = readSitrepPdfData;
 })(window);
